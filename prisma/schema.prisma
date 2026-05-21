@@ -1,0 +1,664 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  GUEST
+  PARTICIPANT
+  ORGANIZER
+  ADMIN
+  JURY
+  SPONSOR
+}
+
+enum EventKind {
+  HACKATHON
+  GAME_JAM
+  QUICK_JAM
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  REGISTRATION_OPEN
+  RUNNING
+  REVIEWING
+  FINISHED
+  ARCHIVED
+}
+
+enum EventVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum EventTemplateKind {
+  GAME_JAM
+  HACKATHON
+  CASE_CHAMPIONSHIP
+  DESIGN_SPRINT
+}
+
+enum EventJudgeAssignmentStatus {
+  ACTIVE
+  REMOVED_CONFLICT
+}
+
+enum RegistrationStatus {
+  DRAFT
+  AWAITING_PAYMENT
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum TeamRole {
+  CAPTAIN
+  MEMBER
+  MENTOR
+}
+
+enum TeamMemberStatus {
+  INVITED
+  ACTIVE
+  LEFT
+  REMOVED
+}
+
+enum ProjectArtifactKind {
+  ARCHIVE
+  DOCUMENT
+  VIDEO
+  GIT_REPO
+  GAME_CONTAINER
+}
+
+enum AssetStatus {
+  PENDING
+  SCANNING
+  APPROVED
+  REJECTED
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  WINNER
+}
+
+enum IntegrationKind {
+  GIT
+  MESSENGER
+  CALENDAR
+  PAYMENT
+  IDEA
+  RUNTIME
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum PaymentStatus {
+  CREATED
+  AWAITING_PAYMENT
+  PAID
+  CANCELED
+  REFUNDED
+  FAILED
+}
+
+enum RuntimeStatus {
+  REQUESTED
+  BUILDING
+  DEPLOYING
+  LIVE
+  FAILED
+  SUSPENDED
+}
+
+enum VoteKind {
+  LIKE
+  COMMUNITY
+  JURY
+}
+
+enum ReputationReason {
+  PARTICIPATION
+  WIN
+  JURY_SCORE
+  LIKE
+  BADGE
+  MODERATION_PENALTY
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(PARTICIPANT)
+  passwordHash  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts             Account[]
+  sessions             Session[]
+  profile              Profile?
+  organizedEvents      Event[]                @relation("OrganizedEvents")
+  registrations        Registration[]
+  captainTeams         Team[]                 @relation("TeamCaptain")
+  memberships          TeamMember[]
+  ownedProjects        Project[]              @relation("ProjectOwner")
+  submittedSubmissions Submission[]           @relation("SubmissionAuthor")
+  uploadedAssets       Asset[]                @relation("AssetUploader")
+  votes                Vote[]
+  juryReviews          JuryReview[]           @relation("JuryReviewer")
+  comments             Comment[]
+  forumThreads         ForumThread[]
+  forumReactions       ForumReaction[]
+  notifications        Notification[]
+  companyCases         CompanyCase[]          @relation("SponsorCases")
+  payments             Payment[]              @relation("PayerPayments")
+  reputationEntries    ReputationLedger[]     @relation("ReputationUser")
+  reputationActions    ReputationLedger[]     @relation("ReputationActor")
+  integrationAccounts  IntegrationAccount[]
+  judgeAssignments     EventJudgeAssignment[] @relation("EventJudgeAssignments")
+}
+
+model Profile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  handle       String   @unique
+  headline     String
+  bio          String   @default("")
+  city         String?
+  skills       String[]
+  links        Json     @default("{}")
+  experience   Json     @default("[]")
+  availability String   @default("open")
+  reputation   Int      @default(0)
+  badges       String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Event {
+  id                   String            @id @default(cuid())
+  slug                 String            @unique
+  title                String
+  kind                 EventKind
+  status               EventStatus       @default(DRAFT)
+  visibility           EventVisibility   @default(PUBLIC)
+  templateKind         EventTemplateKind @default(HACKATHON)
+  tagline              String
+  description          String
+  theme                String?
+  tags                 String[]
+  generatedThemes      String[]
+  inviteCodeHash       String?
+  allowedEmailDomains  String[]          @default([])
+  location             String            @default("online")
+  startsAt             DateTime
+  endsAt               DateTime
+  registrationClosesAt DateTime
+  publishedAt          DateTime?
+  minTeamSize          Int               @default(1)
+  maxTeamSize          Int               @default(5)
+  entryFeeKopecks      Int               @default(0)
+  sponsorFeeKopecks    Int               @default(0)
+  criteria             Json              @default("[]")
+  deadlines            Json              @default("[]")
+  organizerId          String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  organizer        User?                  @relation("OrganizedEvents", fields: [organizerId], references: [id], onDelete: SetNull)
+  registrations    Registration[]
+  teams            Team[]
+  projects         Project[]
+  threads          ForumThread[]
+  companyCases     CompanyCase[]
+  reputation       ReputationLedger[]
+  tracks           EventTrack[]
+  stages           EventStage[]
+  judgeAssignments EventJudgeAssignment[]
+}
+
+model EventTrack {
+  id           String   @id @default(cuid())
+  eventId      String
+  slug         String
+  title        String
+  description  String
+  tags         String[] @default([])
+  sortOrder    Int      @default(0)
+  sponsorTitle String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  event            Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  judgeAssignments EventJudgeAssignment[]
+
+  @@unique([eventId, slug])
+}
+
+model EventStage {
+  id                    String   @id @default(cuid())
+  eventId               String
+  slug                  String
+  title                 String
+  description           String
+  startsAt              DateTime
+  endsAt                DateTime
+  sortOrder             Int      @default(0)
+  requiresSubmission    Boolean  @default(false)
+  visibleToParticipants Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, slug])
+}
+
+model EventJudgeAssignment {
+  id               String                     @id @default(cuid())
+  eventId          String
+  judgeId          String
+  trackId          String?
+  status           EventJudgeAssignmentStatus @default(ACTIVE)
+  note             String?
+  conflictSnapshot Json                       @default("{}")
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+
+  event Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  judge User        @relation("EventJudgeAssignments", fields: [judgeId], references: [id], onDelete: Cascade)
+  track EventTrack? @relation(fields: [trackId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, judgeId])
+}
+
+model Registration {
+  id         String             @id @default(cuid())
+  eventId    String
+  userId     String
+  teamId     String?
+  status     RegistrationStatus @default(PENDING)
+  roleIntent String?
+  paidAt     DateTime?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  event    Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  team     Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  payments Payment[]
+
+  @@unique([eventId, userId])
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  eventId     String
+  captainId   String?
+  slug        String
+  name        String
+  description String
+  neededRoles String[]
+  isOpen      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event         Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  captain       User?          @relation("TeamCaptain", fields: [captainId], references: [id], onDelete: SetNull)
+  members       TeamMember[]
+  registrations Registration[]
+  projects      Project[]
+
+  @@unique([eventId, slug])
+}
+
+model TeamMember {
+  id       String           @id @default(cuid())
+  teamId   String
+  userId   String
+  role     TeamRole         @default(MEMBER)
+  status   TeamMemberStatus @default(ACTIVE)
+  joinedAt DateTime         @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+model Project {
+  id          String    @id @default(cuid())
+  eventId     String
+  teamId      String?
+  ownerId     String?
+  slug        String
+  title       String
+  tagline     String
+  description String
+  track       String?
+  repoUrl     String?
+  demoUrl     String?
+  score       Float     @default(0)
+  likes       Int       @default(0)
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  event       Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team        Team?              @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  owner       User?              @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  submissions Submission[]
+  runtime     GameRuntime?
+  votes       Vote[]
+  reviews     JuryReview[]
+  comments    Comment[]
+  threads     ForumThread[]
+  reputation  ReputationLedger[]
+
+  @@unique([eventId, slug])
+}
+
+model Submission {
+  id                String           @id @default(cuid())
+  projectId         String
+  version           Int              @default(1)
+  status            SubmissionStatus @default(DRAFT)
+  notes             String?
+  packageLimitBytes BigInt           @default(524288000)
+  submittedById     String?
+  submittedAt       DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submittedBy User?        @relation("SubmissionAuthor", fields: [submittedById], references: [id], onDelete: SetNull)
+  assets      Asset[]
+  repoLinks   RepoLink[]
+  runtime     GameRuntime?
+  reviews     JuryReview[]
+
+  @@unique([projectId, version])
+}
+
+model Asset {
+  id           String              @id @default(cuid())
+  submissionId String
+  uploadedById String?
+  kind         ProjectArtifactKind
+  fileName     String
+  mimeType     String?
+  sizeBytes    BigInt
+  storageKey   String
+  checksum     String?
+  status       AssetStatus         @default(PENDING)
+  scanReport   Json                @default("{}")
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  uploadedBy User?      @relation("AssetUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+}
+
+model RepoLink {
+  id            String    @id @default(cuid())
+  submissionId  String
+  provider      String
+  url           String
+  verified      Boolean   @default(false)
+  verifyMethod  String?
+  lastCheckedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+}
+
+model GameRuntime {
+  id                 String        @id @default(cuid())
+  projectId          String        @unique
+  submissionId       String?       @unique
+  status             RuntimeStatus @default(REQUESTED)
+  imageRef           String?
+  namespace          String?
+  url                String?
+  cpuLimitMillicores Int           @default(500)
+  memoryLimitMb      Int           @default(512)
+  expiresAt          DateTime?
+  logs               String?
+  config             Json          @default("{}")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submission Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+}
+
+model Vote {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  kind      VoteKind @default(LIKE)
+  value     Int      @default(1)
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId, kind])
+}
+
+model JuryReview {
+  id           String   @id @default(cuid())
+  projectId    String
+  submissionId String?
+  reviewerId   String
+  score        Float
+  criteria     Json     @default("{}")
+  comment      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submission Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  reviewer   User        @relation("JuryReviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, reviewerId])
+}
+
+model ForumThread {
+  id          String   @id @default(cuid())
+  eventId     String?
+  projectId   String?
+  authorId    String
+  title       String
+  body        String   @default("")
+  status      String   @default("open")
+  pinned      Boolean  @default(false)
+  likesCount  Int      @default(0)
+  attachments Json     @default("[]")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  event     Event?          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  project   Project?        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  author    User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments  Comment[]
+  reactions ForumReaction[]
+}
+
+model ForumReaction {
+  id        String   @id @default(cuid())
+  threadId  String
+  userId    String
+  kind      String   @default("LIKE")
+  createdAt DateTime @default(now())
+
+  thread ForumThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([threadId, userId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  authorId  String
+  projectId String?
+  threadId  String?
+  body      String
+  createdAt DateTime @default(now())
+
+  author  User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  project Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  thread  ForumThread? @relation(fields: [threadId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String             @id @default(cuid())
+  userId    String
+  kind      IntegrationKind
+  channel   String
+  payload   Json
+  status    NotificationStatus @default(QUEUED)
+  error     String?
+  createdAt DateTime           @default(now())
+  sentAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CompanyCase {
+  id            String             @id @default(cuid())
+  sponsorId     String
+  eventId       String?
+  title         String
+  brief         String
+  budgetKopecks Int                @default(0)
+  status        RegistrationStatus @default(AWAITING_PAYMENT)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  sponsor  User      @relation("SponsorCases", fields: [sponsorId], references: [id], onDelete: Cascade)
+  event    Event?    @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  payments Payment[]
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  payerId           String?
+  companyCaseId     String?
+  registrationId    String?
+  provider          String
+  providerPaymentId String?       @unique
+  amountKopecks     Int
+  status            PaymentStatus @default(CREATED)
+  metadata          Json          @default("{}")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  payer        User?         @relation("PayerPayments", fields: [payerId], references: [id], onDelete: SetNull)
+  companyCase  CompanyCase?  @relation(fields: [companyCaseId], references: [id], onDelete: SetNull)
+  registration Registration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+}
+
+model ReputationLedger {
+  id        String           @id @default(cuid())
+  userId    String
+  actorId   String?
+  projectId String?
+  eventId   String?
+  reason    ReputationReason
+  points    Int
+  meta      Json             @default("{}")
+  createdAt DateTime         @default(now())
+
+  user    User     @relation("ReputationUser", fields: [userId], references: [id], onDelete: Cascade)
+  actor   User?    @relation("ReputationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  project Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  event   Event?   @relation(fields: [eventId], references: [id], onDelete: SetNull)
+}
+
+model IntegrationAccount {
+  id                    String          @id @default(cuid())
+  userId                String?
+  kind                  IntegrationKind
+  provider              String
+  externalId            String?
+  accessTokenEncrypted  String?
+  refreshTokenEncrypted String?
+  metadata              Json            @default("{}")
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalId])
+}
+
+model OutboxEvent {
+  id          String             @id @default(cuid())
+  topic       String
+  payload     Json
+  status      NotificationStatus @default(QUEUED)
+  attempts    Int                @default(0)
+  lastError   String?
+  availableAt DateTime           @default(now())
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+}
